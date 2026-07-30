@@ -1,0 +1,33 @@
+trigger:
+  branches:
+    include: [main, master]
+pr: none
+pool:
+  vmImage: ubuntu-latest
+variables:
+  imageName: classroom-analytics
+stages:
+  - stage: Build
+    jobs:
+      - job: Docker
+        steps:
+          - task: Docker@2
+            inputs:
+              command: build
+              Dockerfile: Dockerfile
+              buildContext: .
+              arguments: -t $(imageName):$(Build.BuildId)
+            displayName: Build analytics image
+          - script: |
+              python3 -m pip install -r requirements.txt
+              python3 scripts/report_progress.py
+              python3 - <<'PY'
+              from fastapi.testclient import TestClient
+              from api.main import app
+              c = TestClient(app)
+              assert c.get("/api/health").status_code == 200
+              assert c.get("/api/summary").status_code == 200
+              assert len(c.get("/api/by-module").json()) >= 1
+              print("API smoke OK")
+              PY
+            displayName: Pandas report + FastAPI smoke
